@@ -1,0 +1,174 @@
+local InputService = game:GetService('UserInputService')
+local TextService = game:GetService('TextService')
+local CoreGui = game:GetService('CoreGui')
+local RunService = game:GetService('RunService')
+local TweenService = game:GetService('TweenService')
+local Players = game:GetService('Players')
+
+local RenderStepped = RunService.RenderStepped
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+local ProtectGui = protectgui or (syn and syn.protect_gui) or function() end
+
+local ScreenGui = Instance.new('ScreenGui')
+ProtectGui(ScreenGui)
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+ScreenGui.Parent = CoreGui
+
+local Toggles = {}
+local Options = {}
+
+getgenv().Toggles = Toggles
+getgenv().Options = Options
+
+local Library = {
+    Registry = {},
+    RegistryMap = {},
+    HudRegistry = {},
+    FontColor = Color3.fromRGB(255, 255, 255),
+    MainColor = Color3.fromRGB(28, 28, 28),
+    BackgroundColor = Color3.fromRGB(20, 20, 20),
+    AccentColor = Color3.fromRGB(0, 85, 255),
+    OutlineColor = Color3.fromRGB(50, 50, 50),
+    Black = Color3.new(0, 0, 0),
+    Font = Enum.Font.Code,
+    OpenedFrames = {},
+    DependencyBoxes = {},
+    Signals = {},
+    ScreenGui = ScreenGui
+}
+
+function Library:Create(Class, Properties)
+    local Instance = type(Class) == 'string' and Instance.new(Class) or Class
+    for Property, Value in next, Properties do
+        Instance[Property] = Value
+    end
+    return Instance
+end
+
+function Library:AddToRegistry(Instance, Properties, IsHud)
+    local Data = {
+        Instance = Instance,
+        Properties = Properties,
+        Idx = #Library.Registry + 1
+    }
+    table.insert(Library.Registry, Data)
+    Library.RegistryMap[Instance] = Data
+    if IsHud then
+        table.insert(Library.HudRegistry, Data)
+    end
+end
+
+function Library:RemoveFromRegistry(Instance)
+    local Data = Library.RegistryMap[Instance]
+    if Data then
+        for i = #Library.Registry, 1, -1 do
+            if Library.Registry[i] == Data then
+                table.remove(Library.Registry, i)
+            end
+        end
+        Library.RegistryMap[Instance] = nil
+    end
+end
+
+function Library:UpdateColorsUsingRegistry()
+    for _, Object in next, Library.Registry do
+        for Property, ColorIdx in next, Object.Properties do
+            if type(ColorIdx) == 'string' then
+                Object.Instance[Property] = Library[ColorIdx]
+            elseif type(ColorIdx) == 'function' then
+                Object.Instance[Property] = ColorIdx()
+            end
+        end
+    end
+end
+
+function Library:MakeDraggable(Instance, Cutoff)
+    Instance.Active = true
+    Instance.InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local ObjPos = Vector2.new(
+                Mouse.X - Instance.AbsolutePosition.X,
+                Mouse.Y - Instance.AbsolutePosition.Y
+            )
+            if ObjPos.Y > (Cutoff or 40) then return end
+            while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+                Instance.Position = UDim2.new(
+                    0,
+                    Mouse.X - ObjPos.X + (Instance.Size.X.Offset * Instance.AnchorPoint.X),
+                    0,
+                    Mouse.Y - ObjPos.Y + (Instance.Size.Y.Offset * Instance.AnchorPoint.Y)
+                )
+                RenderStepped:Wait()
+            end
+        end
+    end)
+end
+
+function Library:GetTextBounds(Text, Font, Size, Resolution)
+    local Bounds = TextService:GetTextSize(Text, Size, Font, Resolution or Vector2.new(1920, 1080))
+    return Bounds.X, Bounds.Y
+end
+
+function Library:CreateLabel(Properties, IsHud)
+    local Label = Library:Create('TextLabel', {
+        BackgroundTransparency = 1,
+        Font = Library.Font,
+        TextColor3 = Library.FontColor,
+        TextSize = 16,
+        TextStrokeTransparency = 1
+    })
+    Library:Create('UIStroke', {
+        Color = Color3.new(0, 0, 0),
+        Thickness = 1,
+        LineJoinMode = Enum.LineJoinMode.Miter,
+        Parent = Label
+    })
+    Library:AddToRegistry(Label, { TextColor3 = 'FontColor' }, IsHud)
+    return Library:Create(Label, Properties)
+end
+
+function Library:MouseIsOverOpenedFrame()
+    for Frame in next, Library.OpenedFrames do
+        local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize
+        if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
+            and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
+            return true
+        end
+    end
+    return false
+end
+
+function Library:SafeCallback(Func, ...)
+    if not Func then return end
+    local Success, Result = pcall(Func, ...)
+    if not Success then
+        warn("Callback error:", Result)
+    end
+end
+
+function Library:GiveSignal(Signal)
+    table.insert(Library.Signals, Signal)
+end
+
+function Library:Unload()
+    for i = #Library.Signals, 1, -1 do
+        local Conn = table.remove(Library.Signals, i)
+        Conn:Disconnect()
+    end
+    ScreenGui:Destroy()
+end
+
+Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Instance)
+    if Library.RegistryMap[Instance] then
+        Library:RemoveFromRegistry(Instance)
+    end
+end))
+
+-- Базовые элементы (Toggle, Slider, Dropdown и т.д.) остаются как в оригинале
+-- Вы можете удалить ненужные или оставить только нужные
+
+-- Возвращаем библиотеку
+getgenv().Library = Library
+return Library
